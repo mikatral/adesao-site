@@ -1,112 +1,110 @@
-// app/api/cnpj/route.ts
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
+import { isValidCNPJ, onlyDigits } from '@/lib/validation';
 
 export const runtime = 'nodejs';
 
-// ===== Helpers =====
-function onlyDigits(s: string) {
-  return (s || '').replace(/\D/g, '');
-}
-function formatCEP(s?: string) {
-  const d = onlyDigits(s || '');
-  if (d.length !== 8) return undefined;
-  return `${d.slice(0, 5)}-${d.slice(5)}`;
+function formatCEP(value?: string) {
+  const digits = onlyDigits(value || '');
+  if (digits.length !== 8) return undefined;
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
 }
 
-// CORS opcional por lista de origens (anti-CSRF) via env ALLOWED_ORIGINS="foo.vercel.app,meudominio.com"
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
-  .map((s) => s.trim())
+  .map((item) => item.trim())
   .filter(Boolean);
 
 function isOriginAllowed(origin: string | null): boolean {
-  if (!origin || ALLOWED_ORIGINS.length === 0) return true; // sem restrição
+  if (!origin || ALLOWED_ORIGINS.length === 0) return true;
+
   try {
-    const u = new URL(origin);
-    const host = u.host.toLowerCase();
-    return ALLOWED_ORIGINS.some((o) => host === o.toLowerCase() || host.endsWith(`.${o.toLowerCase()}`));
+    const host = new URL(origin).host.toLowerCase();
+    return ALLOWED_ORIGINS.some((allowed) => {
+      const normalized = allowed.toLowerCase();
+      return host === normalized || host.endsWith(`.${normalized}`);
+    });
   } catch {
     return false;
   }
 }
 
 export async function GET(req: Request) {
-  // CORS simples por origem (se configurado)
   const origin = req.headers.get('origin');
   if (!isOriginAllowed(origin)) {
-    return NextResponse.json({ error: 'Origin não permitida' }, { status: 403 });
+    return NextResponse.json({ error: 'Origin nao permitida' }, { status: 403 });
   }
 
   const { searchParams } = new URL(req.url);
-  const raw = searchParams.get('cnpj') || '';
-  const cnpj = onlyDigits(raw);
+  const cnpjRaw = searchParams.get('cnpj') || '';
+  const cnpj = onlyDigits(cnpjRaw);
 
-  if (cnpj.length !== 14) {
-    return NextResponse.json({ error: 'CNPJ inválido' }, { status: 400 });
+  if (!isValidCNPJ(cnpj)) {
+    return NextResponse.json({ error: 'CNPJ invalido' }, { status: 400 });
   }
 
-  // 1) BrasilAPI
   try {
-    const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { cache: 'no-store' });
-    if (r.ok) {
-      type BrasilApi = {
+    const brasilApi = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { cache: 'no-store' });
+    if (brasilApi.ok) {
+      type BrasilApiPayload = {
         municipio?: string;
         uf?: string;
         cep?: string | number;
       };
-      const j = (await r.json()) as BrasilApi;
-      const resp = NextResponse.json(
+
+      const body = (await brasilApi.json()) as BrasilApiPayload;
+      const response = NextResponse.json(
         {
           origem: {
-            cidade: j?.municipio,
-            uf: j?.uf,
-            cep: formatCEP(String(j?.cep ?? '')),
+            cidade: body.municipio,
+            uf: body.uf,
+            cep: formatCEP(String(body.cep ?? '')),
           },
           fonte: 'brasilapi',
-          bruto: j,
+          bruto: body,
         },
         { status: 200 }
       );
-      if (origin) resp.headers.set('Access-Control-Allow-Origin', origin);
-      return resp;
+
+      if (origin) response.headers.set('Access-Control-Allow-Origin', origin);
+      return response;
     }
   } catch {
-    // ignora e tenta fallback
+    // Ignora e segue para proximo provedor.
   }
 
-  // 2) Fallback: CNPJ.ws (público: 3 req/min)
   try {
-    const r2 = await fetch(`https://publica.cnpj.ws/cnpj/${cnpj}`, { cache: 'no-store' });
-    if (r2.ok) {
-      type CnpjWs = {
+    const cnpjWs = await fetch(`https://publica.cnpj.ws/cnpj/${cnpj}`, { cache: 'no-store' });
+    if (cnpjWs.ok) {
+      type CnpjWsPayload = {
         estabelecimento?: {
           cidade?: { nome?: string };
           estado?: { sigla?: string };
           cep?: string | number;
         };
       };
-      const j2 = (await r2.json()) as CnpjWs;
-      const resp = NextResponse.json(
+
+      const body = (await cnpjWs.json()) as CnpjWsPayload;
+      const response = NextResponse.json(
         {
           origem: {
-            cidade: j2?.estabelecimento?.cidade?.nome,
-            uf: j2?.estabelecimento?.estado?.sigla,
-            cep: formatCEP(String(j2?.estabelecimento?.cep ?? '')),
+            cidade: body.estabelecimento?.cidade?.nome,
+            uf: body.estabelecimento?.estado?.sigla,
+            cep: formatCEP(String(body.estabelecimento?.cep ?? '')),
           },
           fonte: 'cnpj.ws',
-          bruto: j2,
+          bruto: body,
         },
         { status: 200 }
       );
-      if (origin) resp.headers.set('Access-Control-Allow-Origin', origin);
-      return resp;
+
+      if (origin) response.headers.set('Access-Control-Allow-Origin', origin);
+      return response;
     }
   } catch {
-    // segue para defaults
+    // Ignora e usa fallback por env.
   }
 
-  // defaults opcionais se tudo falhar
-  const resp = NextResponse.json(
+  const fallback = NextResponse.json(
     {
       origem: {
         cidade: process.env.DEFAULT_CIDADE,
@@ -117,6 +115,7 @@ export async function GET(req: Request) {
     },
     { status: 200 }
   );
-  if (origin) resp.headers.set('Access-Control-Allow-Origin', origin);
-  return resp;
+
+  if (origin) fallback.headers.set('Access-Control-Allow-Origin', origin);
+  return fallback;
 }
