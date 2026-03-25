@@ -1,77 +1,75 @@
 # Adesao Site
 
-Sistema web para captar dados de adesao (site publico) com area interna protegida para equipe operacional/comercial.
+Sistema para captacao e tratamento de adesoes com:
+- area publica para envio de dados da empresa e vidas;
+- area interna (`/admin`) para operacao comercial e operacional;
+- visao gerencial com dashboards e relatorios.
 
 ## Stack
 
 - Next.js 15 (App Router)
 - React 19 + TypeScript
 - Tailwind CSS v4
+- SQLite (`better-sqlite3`)
 - Nodemailer (SMTP)
-- xlsx
-- SQLite (`better-sqlite3`) para base interna
-- `bcryptjs` para hash de senha
+- `xlsx`
+- `bcryptjs`
 
-## Modulos
+## Modulos do sistema
 
 ### Area publica
 
 1. Cadastro da empresa
-2. Cadastro de vidas (formulario) ou envio por PDF/Excel
-3. Envio para `/api/adesao`
-4. Registro interno como tarefa pendente
-5. E-mail liberado apenas apos validacao manual na area interna
+2. Cadastro de vidas (formulario)
+3. Upload de anexos (PDF/Excel)
+4. Envio para `/api/adesao`
+5. Geracao de tarefa pendente para a area interna
 
 ### Area interna (`/admin`)
 
-- Login com e-mail e senha
-- Sessao autenticada por cookie httpOnly
-- Logout
-- Dashboard gerencial com KPIs e filtros por periodo/vendedor
-- Dashboard por vendedor (vendas, CNPJs, vidas, pendencias, tempos medios)
-- Relatorios principais (adesoes, tarefas, produtividade, status/origem)
-- Consultas com filtros avancados e paginação
-- Fila de nao atribuidas com busca e paginação
-- Timeline e resumo operacional/comercial em detalhes de adesao
-- CRUD de usuarios (apenas Admin)
+- Login e sessao por cookie httpOnly
+- Dashboard geral com KPIs e filtros
+- Dashboard por vendedor
+- Relatorios:
+  - adesoes
+  - tarefas
+  - produtividade por periodo
+- Fila To Do (nao atribuidas)
+- Fluxo de assumir, tratar e concluir adesao
+- Detalhes com timeline e resumo comercial/operacional
+- CRUD de usuarios (somente `admin`)
 
-## Perfis de acesso
+## Indicadores disponiveis
 
-- `admin`
-- `comercial`
-- `operacional`
-- `leitura`
+- Total de adesoes
+- Total por periodo
+- Total por status
+- Total nao atribuidas
+- Vendas por vendedor
+- CNPJs por vendedor
+- Vidas por vendedor
+- Tempo medio para assumir venda
+- Tempo medio para concluir adesao
+- Tarefas pendentes por usuario
+- Concluidas no dia, semana, mes e ano
 
-Permissoes base:
+## Perfis e acesso
 
-- Admin: gestao de usuarios + acesso total
-- Comercial: acesso de leitura e painel interno
-- Operacional: trata tarefas e atualiza status
-- Leitura: visualizacao sem edicao
+- `admin`: acesso total e gestao de usuarios
+- `comercial`: foco na carteira e acompanhamento comercial
+- `operacional`: foco no tratamento de tarefas/adesoes
+- `leitura`: consulta sem edicao
 
-## Estrutura de banco (fase atual)
+## Banco interno
 
-Migrations SQL em `db/migrations`.
+As migrations SQL ficam em `db/migrations`.
 
-### Tabela `usuarios`
-
-- `id`
-- `nome`
-- `email` (unique)
-- `senha_hash`
-- `perfil`
-- `slug` (unique)
-- `ativo`
-- `created_at`
-- `updated_at`
-
-### Tabela `sessoes`
-
-- `id`
-- `usuario_id`
-- `token_hash` (unique)
-- `expira_em`
-- `created_at`
+Tabelas principais desta fase:
+- `usuarios`
+- `sessoes`
+- `adesoes`
+- `tasks`
+- `audit_logs`
 
 ## Scripts
 
@@ -84,34 +82,42 @@ npm run db:migrate
 npm run db:seed
 ```
 
-## Setup rapido local
+## Setup local rapido
 
-1. Copie `.env.example` para `.env.local` e ajuste SMTP se necessario.
-2. Rode as migrations:
-   - `npm run db:migrate`
-3. Rode o seed dos 5 usuarios:
-   - `npm run db:seed`
-4. Suba o projeto:
-   - `npm run dev`
+1. Copie `.env.example` para `.env.local`.
+2. Ajuste variaveis SMTP e regras de negocio.
+3. Rode migrations:
+```bash
+npm run db:migrate
+```
+4. Rode seed de usuarios:
+```bash
+npm run db:seed
+```
+5. Suba o projeto:
+```bash
+npm run dev
+```
 
-## Usuarios seed (padrao)
+## Usuarios padrao (seed)
 
-Senha padrao do seed: `SEED_DEFAULT_PASSWORD` (default: `Adesao@123`).
+A senha padrao vem de `SEED_DEFAULT_PASSWORD`.
+Fallback padrao: `Adesao@123`.
 
-- `ana.admin@adesao.local` (admin)
-- `carlos.comercial@adesao.local` (comercial)
-- `bruna.comercial@adesao.local` (comercial)
-- `otavio.operacional@adesao.local` (operacional)
-- `livia.leitura@adesao.local` (leitura)
+- `ana.admin@adesao.local` (`admin`)
+- `carlos.comercial@adesao.local` (`comercial`)
+- `bruna.comercial@adesao.local` (`comercial`)
+- `otavio.operacional@adesao.local` (`operacional`)
+- `livia.leitura@adesao.local` (`leitura`)
 
-## Observacoes tecnicas
+## Operacao e auditoria
 
-- A camada interna usa SQLite com migrations SQL em `db/migrations`.
-- A inicializacao do banco aplica migrations automaticamente via `lib/internal-db.ts`.
-- O login interno utiliza verificacao de senha com hash seguro (`bcryptjs`).
-- O cookie de sessao e invalidado no logout e a sessao persistida e removida da tabela `sessoes`.
-- O fluxo publico de adesao foi preservado.
+- Alteracoes importantes sao registradas em auditoria.
+- Mantem separacao de origem da adesao.
+- Mantem clareza de quem criou, vendeu e tratou cada registro.
+- Fluxo publico nao dispara conclusao automatica sem validacao interna.
 
-## Checklist desta fase
+## Documentacao de apoio
 
-- Checklist funcional e de homologacao: `docs/checklist-fase-dashboard-relatorios.md`
+- Checklist funcional/homologacao:
+  - `docs/checklist-fase-dashboard-relatorios.md`
